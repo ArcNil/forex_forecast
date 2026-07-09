@@ -1,0 +1,295 @@
+from app import db
+from app.models.forex_pair_model import ForexPair, DailyRate
+
+import pandas as pd
+import numpy as np
+import yfinance as yf
+import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
+from prophet import Prophet
+from prophet.plot import plot_plotly, plot_components_plotly
+from statsmodels.tsa.holtwinters import ExponentialSmoothing
+from datetime import datetime, timedelta, timezone
+
+import logging
+
+from app.models.forex_pair_model import ForexPair
+
+def add_update_forex_pair_record():
+
+    try:
+        END_DATE   = datetime.today().strftime("%Y-%m-%d")
+        YEAR = 1
+        START_DATE = (datetime.today() - timedelta(days=365 * YEAR)).strftime("%Y-%m-%d")
+
+        pairs = [
+            {"from": "USD", "to": "AED", "yfinance_code": "AED=X"},
+            {"from": "USD", "to": "ARS", "yfinance_code": "ARS=X"},
+            {"from": "USD", "to": "AUD", "yfinance_code": "AUDUSD=X"},
+            {"from": "USD", "to": "BHD", "yfinance_code": "BHD=X"},
+            {"from": "USD", "to": "BRL", "yfinance_code": "BRL=X"},
+            {"from": "USD", "to": "CAD", "yfinance_code": "CAD=X"},
+            {"from": "USD", "to": "CHF", "yfinance_code": "CHF=X"},
+            {"from": "USD", "to": "CLP", "yfinance_code": "CLP=X"},
+            {"from": "USD", "to": "CNH", "yfinance_code": "CNH=X"},
+            {"from": "USD", "to": "CNY", "yfinance_code": "CNY=X"},
+            {"from": "USD", "to": "COP", "yfinance_code": "COP=X"},
+            {"from": "USD", "to": "CZK", "yfinance_code": "CZK=X"},
+            {"from": "USD", "to": "DKK", "yfinance_code": "DKK=X"},
+            {"from": "USD", "to": "EGP", "yfinance_code": "EGP=X"},
+            {"from": "USD", "to": "EUR", "yfinance_code": "EURUSD=X"},
+            {"from": "USD", "to": "GBP", "yfinance_code": "GBP=X"},
+            {"from": "USD", "to": "HKD", "yfinance_code": "HKD=X"},
+            {"from": "USD", "to": "HUF", "yfinance_code": "HUF=X"},
+            {"from": "USD", "to": "IDR", "yfinance_code": "IDR=X"},
+            {"from": "USD", "to": "ILS", "yfinance_code": "ILS=X"},
+            {"from": "USD", "to": "INR", "yfinance_code": "INR=X"},
+            {"from": "USD", "to": "JPY", "yfinance_code": "JPY=X"},
+            {"from": "USD", "to": "KRW", "yfinance_code": "KRW=X"},
+            {"from": "USD", "to": "KWD", "yfinance_code": "KWD=X"},
+            {"from": "USD", "to": "MXN", "yfinance_code": "MXN=X"},
+            {"from": "USD", "to": "MYR", "yfinance_code": "MYR=X"},
+            {"from": "USD", "to": "NGN", "yfinance_code": "NGN=X"},
+            {"from": "USD", "to": "NOK", "yfinance_code": "NOK=X"},
+            {"from": "USD", "to": "NZD", "yfinance_code": "NZDUSD=X"},
+            {"from": "USD", "to": "OMR", "yfinance_code": "OMR=X"},
+            {"from": "USD", "to": "PEN", "yfinance_code": "PEN=X"},
+            {"from": "USD", "to": "PHP", "yfinance_code": "PHP=X"},
+            {"from": "USD", "to": "PLN", "yfinance_code": "PLN=X"},
+            {"from": "USD", "to": "QAR", "yfinance_code": "QAR=X"},
+            {"from": "USD", "to": "RON", "yfinance_code": "RON=X"},
+            {"from": "USD", "to": "RUB", "yfinance_code": "RUB=X"},
+            {"from": "USD", "to": "SAR", "yfinance_code": "SAR=X"},
+            {"from": "USD", "to": "SEK", "yfinance_code": "SEK=X"},
+            {"from": "USD", "to": "SGD", "yfinance_code": "SGD=X"},
+            {"from": "USD", "to": "THB", "yfinance_code": "THB=X"},
+            {"from": "USD", "to": "TRY", "yfinance_code": "TRY=X"},
+            {"from": "USD", "to": "TWD", "yfinance_code": "TWD=X"},
+            {"from": "USD", "to": "VND", "yfinance_code": "VND=X"},
+            {"from": "USD", "to": "ZAR", "yfinance_code": "ZAR=X"},
+        ]
+
+        for pair in pairs:
+          try:
+            logging.info("Preparing for %s - %s", pair['from'], pair['to'])
+            ticker = yf.Ticker(pair["yfinance_code"])
+            raw = ticker.history(start=START_DATE, end=END_DATE)
+            
+            if raw.empty:
+                logging.error(f"Error data {pair['from']} - {pair['to']}")
+                continue
+            
+            # Keep only closing price and reset index
+            df_raw = raw[["Close"]].reset_index()
+            df_raw.columns = ["Date", "Rate"]
+            df_raw["Date"] = pd.to_datetime(df_raw["Date"]).dt.tz_localize(None)   # strip timezone
+            df_raw = df_raw.dropna().sort_values("Date").reset_index(drop=True)
+
+            current_rate = round(df_raw.iloc[-1]["Rate"], 2)
+
+            # prepare data for prophet
+            df_prophet = df_raw.rename(columns={"Date": "ds", "Rate": "y"})
+
+            # get all date and rate from actual records from 1st day of current month until today 
+            # MonthBegin(1) rolls back to the first day of the current month
+            # (MonthBegin(0) on a normalized date incorrectly jumps to next month)
+            month_start = df_prophet["ds"].max().normalize() - pd.offsets.MonthBegin(1)
+            actual_records = df_prophet[df_prophet["ds"] >= month_start].copy()
+
+            VALIDATION_DAYS = 10
+
+            cutoff       = df_prophet["ds"].max() - pd.Timedelta(days=VALIDATION_DAYS)
+            df_train     = df_prophet[df_prophet["ds"] <= cutoff].copy()
+            df_val       = df_prophet[df_prophet["ds"] >  cutoff].copy()
+
+            model = Prophet(
+                # ── Trend ──────────────────────────────────────
+                changepoint_prior_scale   = 0.15,   # flexibility of trend changes (lower = smoother)
+                n_changepoints            = 25,     # number of potential trend breakpoints
+                changepoint_range         = 0.95,   # look for changepoints in first 95 % of history
+
+                # ── Seasonality ─────────────────────────────────
+                seasonality_mode          = "multiplicative",  # good for FX where variance scales with level
+                yearly_seasonality        = True,
+                weekly_seasonality        = True,
+                daily_seasonality         = False,
+
+                # ── Uncertainty intervals ───────────────────────
+                interval_width            = 0.95,   # 95 % confidence band
+            )
+
+            # Add monthly seasonality (FX often has month-end flows)
+            model.add_seasonality(name="monthly", period=30.5, fourier_order=5)
+            model.fit(df_train)
+
+            # ── Holt-Winters Exponential Smoothing (recency-weighted) ────
+            # Mirrors the notebook's Cell 16b: same train/val split, additive
+            # trend + additive seasonality, Box-Cox variance stabilisation.
+            hw_train = df_train.set_index("ds")["y"].asfreq("B").ffill()
+            hw_val   = df_val.set_index("ds")["y"].asfreq("B").ffill()
+
+            try:
+                hw_model = ExponentialSmoothing(
+                    hw_train,
+                    trend="add",
+                    seasonal="add",
+                    seasonal_periods=5,
+                    use_boxcox=True,
+                    initialization_method="estimated",
+                )
+                hw_fit = hw_model.fit(optimized=True, remove_bias=True)
+                resid_std = float(np.std(hw_fit.resid))
+                hw_available = True
+            except Exception as hw_err:
+                # Box-Cox can fail on non-positive data; fall back to Prophet only.
+                logging.warning("Holt-Winters fit failed (%s); using Prophet only.", hw_err)
+                hw_fit = None
+                resid_std = 0.0
+                hw_available = False
+
+            # ── Validation metrics (MAPE) for both models ─────────────────
+            # Compare on the held-out df_val so we can pick the winner,
+            # exactly like the notebook's "Best MAPE" comparison.
+            def _mape(actual, predicted):
+                actual = np.asarray(actual, dtype=float)
+                predicted = np.asarray(predicted, dtype=float)
+                mask = actual != 0
+                if not mask.any():
+                    return float("inf")
+                val = float(np.mean(np.abs((actual[mask] - predicted[mask]) / actual[mask])) * 100)
+                # NaN can happen for pegged/flat currencies (e.g. AED) where HW
+                # produces non-finite forecasts — treat as worst possible so it
+                # loses the comparison to Prophet instead of winning by default.
+                return val if not np.isnan(val) else float("inf")
+
+            # Prophet validation forecast
+            prophet_val_future = model.make_future_dataframe(periods=len(hw_val), freq="B")
+            prophet_val_future = prophet_val_future[prophet_val_future["ds"] > df_train["ds"].max()]
+            prophet_val_fc = model.predict(prophet_val_future)
+            prophet_val_merged = df_val.merge(
+                prophet_val_fc[["ds", "yhat", "yhat_upper"]], on="ds", how="inner"
+            )
+            prophet_mape = (
+                _mape(prophet_val_merged["y"], prophet_val_merged["yhat"])
+                if not prophet_val_merged.empty
+                else float("inf")
+            )
+
+            if hw_available:
+                hw_pred_val = hw_fit.forecast(len(hw_val))
+                hw_val_merged = df_val.copy()
+                hw_val_merged["hw_yhat"] = hw_pred_val.values
+                hw_mape = (
+                    _mape(hw_val_merged["y"], hw_val_merged["hw_yhat"])
+                    if not hw_val_merged.empty
+                    else float("inf")
+                )
+            else:
+                hw_mape = float("inf")
+
+            use_prophet = prophet_mape <= hw_mape
+            logging.info(
+                "Validation MAPE — Prophet: %.4f%% | Holt-Winters: %.4f%% → using %s",
+                prophet_mape, hw_mape, "Prophet" if use_prophet else "Holt-Winters",
+            )
+
+
+
+
+
+            FORECAST_DAYS = 180   # change this to however far ahead you want
+
+            last_actual_date = df_prophet["ds"].max()
+            future    = model.make_future_dataframe(periods=FORECAST_DAYS, freq="B")  # "B" = business days
+            future = future[future["ds"] > last_actual_date]
+
+            if use_prophet:
+                # Prophet path: store the point forecast (yhat) so the stored rate
+                # matches the notebook's "Predicted Rate" column.
+                forecasts = model.predict(future)
+                forecast_norm = forecasts[["ds", "yhat"]].rename(
+                    columns={"yhat": "rate"}
+                ).copy()
+                logging.info("Forecasting %d business days with Prophet (point forecast).", len(forecast_norm))
+            else:
+                # Holt-Winters path: forecast the same number of future business
+                # days as Prophet would have, and store the point forecast (hw_yhat).
+                hw_future_vals = hw_fit.forecast(len(future))
+                forecast_norm = pd.DataFrame({
+                    "ds": future["ds"].values,
+                    "rate": hw_future_vals.values,
+                })
+                logging.info("Forecasting %d business days with Holt-Winters (point forecast).", len(forecast_norm))
+
+            # Defensive: drop any non-finite rows (NaN/NaT) that can slip in for
+            # pegged or near-flat currencies (e.g. AED) — these would crash the
+            # DB insert with "float() argument must be a real number, not NaTType".
+            forecast_norm = forecast_norm.dropna(subset=["ds", "rate"])
+            forecast_norm = forecast_norm[np.isfinite(forecast_norm["rate"])]
+
+            forecasts_records = forecast_norm.copy()
+
+
+
+
+
+
+
+
+
+            # Normalize actual records: keep only ds and the rate (rename y -> rate)
+            actual_norm = actual_records[["ds", "y"]].rename(columns={"y": "rate"}).copy()
+
+            # forecast_norm already has ds + rate (upper bound of the winning model)
+
+            # Combine
+            final_daily_rates = pd.concat([actual_norm, forecast_norm], ignore_index=True)
+
+            # add forex pair
+            existing_pair = ForexPair.query.filter_by(
+                from_currency=pair["from"], 
+                to_currency=pair["to"]
+            ).first()
+
+            if existing_pair is not None:
+                # remove it first
+                db.session.delete(existing_pair)
+
+            # add
+            new_pair = ForexPair(
+                from_currency=pair["from"],
+                to_currency=pair["to"],
+                current_rate=current_rate
+            )
+
+            db.session.add(new_pair)
+            db.session.flush()  # populate new_pair.id
+
+            # add daily rates
+            for _, row in final_daily_rates.iterrows():
+                ds = pd.Timestamp(row["ds"]).to_pydatetime()
+                if ds.tzinfo is None:
+                    ds = ds.replace(tzinfo=timezone.utc)
+                new_daily_rate = DailyRate(
+                    date=ds,
+                    rate=round(float(row["rate"]), 2),
+                    forex_pair_id=new_pair.id
+                )
+                db.session.add(new_daily_rate)
+
+            # Commit per-pair: SQLite locks if all 44 pairs are accumulated
+            # in a single transaction before committing.
+            db.session.commit()
+
+          except Exception as pair_err:
+            # Roll back only this pair's changes and keep processing the rest.
+            db.session.rollback()
+            logging.error("Error processing %s - %s: %s", pair["from"], pair["to"], pair_err)
+            continue
+
+        
+    except Exception as e:
+        db.session.rollback()
+        logging.error("Upsert Forex Pair Record Error: %s", e)
+        
+

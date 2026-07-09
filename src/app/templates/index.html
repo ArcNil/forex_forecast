@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html class="dark" lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+  <title>Forex Forecast</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Design tokens: deep ink-navy ground, warm gold accent (currency/metal association), -->
+  <!-- Space Grotesk for display, Inter for body, JetBrains Mono (tabular) for all figures. -->
+  <script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            border: "hsl(var(--border))",
+            input: "hsl(var(--input))",
+            ring: "hsl(var(--ring))",
+            background: "hsl(var(--background))",
+            foreground: "hsl(var(--foreground))",
+            primary: { DEFAULT: "hsl(var(--primary))", foreground: "hsl(var(--primary-foreground))" },
+            secondary: { DEFAULT: "hsl(var(--secondary))", foreground: "hsl(var(--secondary-foreground))" },
+            destructive: { DEFAULT: "hsl(var(--destructive))", foreground: "hsl(var(--destructive-foreground))" },
+            positive: { DEFAULT: "hsl(var(--positive))", foreground: "hsl(var(--positive-foreground))" },
+            muted: { DEFAULT: "hsl(var(--muted))", foreground: "hsl(var(--muted-foreground))" },
+            accent: { DEFAULT: "hsl(var(--accent))", foreground: "hsl(var(--accent-foreground))" },
+            card: { DEFAULT: "hsl(var(--card))", foreground: "hsl(var(--card-foreground))" },
+          },
+          borderRadius: { lg: "var(--radius)", md: "calc(var(--radius) - 3px)", sm: "calc(var(--radius) - 6px)" },
+          fontFamily: { sans: ["Inter", "sans-serif"], heading: ["Space Grotesk", "sans-serif"], mono: ["JetBrains Mono", "monospace"] },
+          maxWidth: { container: "1360px" },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    :root {
+      --background: 224 32% 6%;
+      --foreground: 210 28% 92%;
+      --card: 223 28% 9%;
+      --card-foreground: 210 28% 92%;
+      --primary: 38 92% 58%;
+      --primary-foreground: 32 45% 9%;
+      --secondary: 220 18% 18%;
+      --secondary-foreground: 210 24% 92%;
+      --muted: 222 20% 13%;
+      --muted-foreground: 216 14% 60%;
+      --accent: 222 20% 15%;
+      --accent-foreground: 210 28% 92%;
+      --destructive: 352 78% 62%;
+      --destructive-foreground: 352 45% 10%;
+      --positive: 152 55% 48%;
+      --positive-foreground: 152 45% 8%;
+      --border: 222 18% 16%;
+      --input: 222 18% 16%;
+      --ring: 38 92% 58%;
+      --radius: 0.75rem;
+    }
+    body { font-family: "Inter", sans-serif; }
+    .font-mono, .tabular { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+    /* subtle live-pulse for the current-rate indicator */
+    @keyframes pulse-ring {
+      0% { box-shadow: 0 0 0 0 hsl(var(--primary) / 0.55); }
+      100% { box-shadow: 0 0 0 8px hsl(var(--primary) / 0); }
+    }
+    .live-dot { animation: pulse-ring 1.8s ease-out infinite; }
+
+    /* custom select chevron so native selects match the rest of the system */
+    select.ff-select {
+      appearance: none;
+      -webkit-appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238B93A7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 0.75rem center;
+      background-size: 16px;
+    }
+
+    #swap-btn svg { transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1); }
+    #swap-btn:hover svg { transform: rotate(180deg); }
+
+    .range-tab { position: relative; }
+    .range-tab::after {
+      content: "";
+      position: absolute;
+      left: 0.75rem; right: 0.75rem; bottom: -1px;
+      height: 2px;
+      background: hsl(var(--primary));
+      transform: scaleX(0);
+      transition: transform 0.2s ease;
+    }
+    .range-tab[data-active="true"]::after { transform: scaleX(1); }
+    .range-tab[data-active="true"] { color: hsl(var(--foreground)); }
+
+    #chart-plot { cursor: crosshair; }
+    #chart-tooltip { pointer-events: none; transition: opacity 0.1s ease; }
+  </style>
+</head>
+
+<body class="min-h-screen bg-background text-foreground flex flex-col">
+  <!-- Top Nav -->
+  <header class="sticky top-0 z-40 w-full border-b border-border bg-background/85 backdrop-blur">
+    <div class="mx-auto flex h-16 max-w-container items-center justify-between px-6">
+      <div class="flex items-center gap-2">
+        <span class="relative flex h-2 w-2">
+          <span class="live-dot absolute inline-flex h-2 w-2 rounded-full bg-primary"></span>
+          <span class="relative inline-flex h-2 w-2 rounded-full bg-primary"></span>
+        </span>
+        <span class="font-heading text-lg font-bold tracking-tight">Forex Forecast</span>
+        <!-- <span class="ml-1 rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-primary">Prediction Only</span> -->
+      </div>
+      <nav class="hidden items-center gap-6 md:flex">
+        <a class="range-tab py-2 text-sm font-medium text-foreground" data-active="true" href="#">Dashboard</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="mx-auto w-full max-w-container flex-grow space-y-6 px-6 py-10">
+    <!-- Hero: Currency Converter -->
+    <section class="rounded-lg border border-border bg-card text-card-foreground">
+      <div class="flex flex-col gap-1 border-b border-border p-6">
+        <span class="text-xs font-medium uppercase tracking-widest text-muted-foreground">Converter</span>
+        <h2 class="font-heading text-xl font-semibold leading-tight">Currency Converter</h2>
+      </div>
+      <div class="space-y-6 p-6">
+        <div class="flex flex-col items-stretch gap-3 md:flex-row md:items-end">
+          <!-- From -->
+          <div class="w-full space-y-2">
+            <label class="text-xs font-medium uppercase tracking-widest text-muted-foreground">From</label>
+            <select id="from-currency" class="ff-select flex h-11 w-full items-center rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background">
+              <option value="aed">AED — UAE Dirham</option>
+              <option value="ars">ARS — Argentine Peso</option>
+              <option value="aud">AUD — Australian Dollar</option>
+              <option value="bhd">BHD — Bahraini Dinar</option>
+              <option value="brl">BRL — Brazilian Real</option>
+              <option value="cad">CAD — Canadian Dollar</option>
+              <option value="chf">CHF — Swiss Franc</option>
+              <option value="clp">CLP — Chilean Peso</option>
+              <option value="cnh">CNH — Chinese Renminbi (Offshore)</option>
+              <option value="cny">CNY — Chinese Yuan</option>
+              <option value="cop">COP — Colombian Peso</option>
+              <option value="czk">CZK — Czech Koruna</option>
+              <option value="dkk">DKK — Danish Krone</option>
+              <option value="egp">EGP — Egyptian Pound</option>
+              <option value="eur">EUR — Euro</option>
+              <option value="gbp">GBP — British Pound</option>
+              <option value="hkd">HKD — Hong Kong Dollar</option>
+              <option value="huf">HUF — Hungarian Forint</option>
+              <option value="idr">IDR — Indonesian Rupiah</option>
+              <option value="ils">ILS — Israeli Shekel</option>
+              <option value="inr">INR — Indian Rupee</option>
+              <option value="jpy">JPY — Japanese Yen</option>
+              <option value="krw">KRW — South Korean Won</option>
+              <option value="kwd">KWD — Kuwaiti Dinar</option>
+              <option value="mxn">MXN — Mexican Peso</option>
+              <option value="myr">MYR — Malaysian Ringgit</option>
+              <option value="ngn">NGN — Nigerian Naira</option>
+              <option value="nok">NOK — Norwegian Krone</option>
+              <option value="nzd">NZD — New Zealand Dollar</option>
+              <option value="omr">OMR — Omani Rial</option>
+              <option value="pen">PEN — Peruvian Sol</option>
+              <option value="php">PHP — Philippine Peso</option>
+              <option value="pln">PLN — Polish Zloty</option>
+              <option value="qar">QAR — Qatari Riyal</option>
+              <option value="ron">RON — Romanian Leu</option>
+              <option value="rub">RUB — Russian Ruble</option>
+              <option value="sar">SAR — Saudi Riyal</option>
+              <option value="sek">SEK — Swedish Krona</option>
+              <option value="sgd">SGD — Singapore Dollar</option>
+              <option value="thb">THB — Thai Baht</option>
+              <option value="try">TRY — Turkish Lira</option>
+              <option value="twd">TWD — Taiwan Dollar</option>
+              <option value="usd" selected>USD — US Dollar</option>
+              <option value="vnd">VND — Vietnamese Dong</option>
+              <option value="zar">ZAR — South African Rand</option>
+            </select>
+            <input id="from-amount" class="flex h-12 w-full rounded-md border border-input bg-background px-3 py-2 text-right font-mono tabular text-xl focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background" type="text" value="1.00" />
+          </div>
+
+          <button id="swap-btn" class="inline-flex h-11 w-11 shrink-0 items-center justify-center self-center rounded-full border border-primary/40 text-primary hover:bg-primary/10" aria-label="Swap currencies">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10l5-5 5 5M7 14l5 5 5-5"/></svg>
+          </button>
+
+          <!-- To -->
+          <div class="w-full space-y-2">
+            <label class="text-xs font-medium uppercase tracking-widest text-muted-foreground">To</label>
+            <select id="to-currency" class="ff-select flex h-11 w-full items-center rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background">
+              <option value="aed">AED — UAE Dirham</option>
+              <option value="ars">ARS — Argentine Peso</option>
+              <option value="aud">AUD — Australian Dollar</option>
+              <option value="bhd">BHD — Bahraini Dinar</option>
+              <option value="brl">BRL — Brazilian Real</option>
+              <option value="cad">CAD — Canadian Dollar</option>
+              <option value="chf">CHF — Swiss Franc</option>
+              <option value="clp">CLP — Chilean Peso</option>
+              <option value="cnh">CNH — Chinese Renminbi (Offshore)</option>
+              <option value="cny">CNY — Chinese Yuan</option>
+              <option value="cop">COP — Colombian Peso</option>
+              <option value="czk">CZK — Czech Koruna</option>
+              <option value="dkk">DKK — Danish Krone</option>
+              <option value="egp">EGP — Egyptian Pound</option>
+              <option value="eur">EUR — Euro</option>
+              <option value="gbp">GBP — British Pound</option>
+              <option value="hkd">HKD — Hong Kong Dollar</option>
+              <option value="huf">HUF — Hungarian Forint</option>
+              <option value="idr">IDR — Indonesian Rupiah</option>
+              <option value="ils">ILS — Israeli Shekel</option>
+              <option value="inr">INR — Indian Rupee</option>
+              <option value="jpy">JPY — Japanese Yen</option>
+              <option value="krw">KRW — South Korean Won</option>
+              <option value="kwd">KWD — Kuwaiti Dinar</option>
+              <option value="mxn">MXN — Mexican Peso</option>
+              <option value="myr">MYR — Malaysian Ringgit</option>
+              <option value="ngn">NGN — Nigerian Naira</option>
+              <option value="nok">NOK — Norwegian Krone</option>
+              <option value="nzd">NZD — New Zealand Dollar</option>
+              <option value="omr">OMR — Omani Rial</option>
+              <option value="pen">PEN — Peruvian Sol</option>
+              <option value="php" selected>PHP — Philippine Peso</option>
+              <option value="pln">PLN — Polish Zloty</option>
+              <option value="qar">QAR — Qatari Riyal</option>
+              <option value="ron">RON — Romanian Leu</option>
+              <option value="rub">RUB — Russian Ruble</option>
+              <option value="sar">SAR — Saudi Riyal</option>
+              <option value="sek">SEK — Swedish Krona</option>
+              <option value="sgd">SGD — Singapore Dollar</option>
+              <option value="thb">THB — Thai Baht</option>
+              <option value="try">TRY — Turkish Lira</option>
+              <option value="twd">TWD — Taiwan Dollar</option>
+              <option value="usd">USD — US Dollar</option>
+              <option value="vnd">VND — Vietnamese Dong</option>
+              <option value="zar">ZAR — South African Rand</option>
+            </select>
+            <input id="to-amount" class="flex h-12 w-full rounded-md border border-input bg-muted px-3 py-2 text-right font-mono tabular text-xl text-primary focus:outline-none" type="text" value="—" readonly />
+          </div>
+        </div>
+
+        <!-- Rate summary -->
+        <div class="flex flex-col items-center justify-between gap-5 rounded-md border border-border bg-background/60 p-5 sm:flex-row">
+          <div class="text-center sm:text-left">
+            <div class="mb-1 text-xs font-medium uppercase tracking-widest text-muted-foreground">Current exchange rate</div>
+            <div class="flex items-baseline justify-center gap-2 sm:justify-start">
+              <span id="current-rate" class="font-heading text-3xl font-bold tabular">— USD = — PHP</span>
+              <span id="rate-change-badge" class="hidden font-mono text-xs font-semibold"></span>
+            </div>
+          </div>
+          <button class="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 sm:w-auto">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            Set Rate Alert
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- History + Stats grid -->
+    <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <!-- History chart -->
+      <section class="rounded-lg border border-border bg-card text-card-foreground lg:col-span-2">
+        <div class="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border p-6">
+          <div class="flex flex-col gap-1">
+            <span class="text-xs font-medium uppercase tracking-widest text-muted-foreground">History</span>
+            <h2 class="font-heading text-xl font-semibold leading-tight">Exchange Rate History</h2>
+          </div>
+          <div class="flex flex-wrap items-center gap-4">
+            <!-- Custom range date pickers — only shown when "Range" is active. Bounded to the current month. -->
+            <div id="range-date-picker" class="hidden items-center gap-2">
+              <input id="range-start" type="date" aria-label="Range start date" class="h-9 rounded-md border border-input bg-background px-2 text-xs font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background" />
+              <span class="text-xs text-muted-foreground">to</span>
+              <input id="range-end" type="date" aria-label="Range end date" class="h-9 rounded-md border border-input bg-background px-2 text-xs font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background" />
+            </div>
+            <div id="range-controls" class="flex items-center gap-4 border-b border-transparent text-sm">
+              <button data-range="1W" class="range-btn range-tab pb-1 font-medium text-muted-foreground" data-active="true">1W</button>
+              <button data-range="1M" class="range-btn range-tab pb-1 font-medium text-muted-foreground">1M</button>
+              <button data-range="RANGE" class="range-btn range-tab pb-1 font-medium text-muted-foreground">Range</button>
+            </div>
+          </div>
+        </div>
+        <div class="p-6">
+          <div id="chart-wrap" class="relative h-[320px] w-full select-none">
+            <!-- Y axis -->
+            <div id="chart-yaxis" class="absolute left-0 top-0 bottom-6 flex w-12 flex-col justify-between pr-2 text-right font-mono text-[11px] text-muted-foreground"></div>
+            <!-- Plot area: everything inside here shares one coordinate space (0-100 x, 0-100 y) -->
+            <div id="chart-plot" class="absolute left-12 right-0 top-0 bottom-6 border-b border-l border-border">
+              <div id="chart-grid" class="absolute inset-0 z-0 flex flex-col justify-between"></div>
+              <svg id="chart-svg" class="absolute inset-0 z-10 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="chartGradient" x1="0" x2="0" y1="0" y2="1">
+                    <stop offset="0%" stop-color="hsl(var(--primary))" stop-opacity="0.32" />
+                    <stop offset="100%" stop-color="hsl(var(--primary))" stop-opacity="0" />
+                  </linearGradient>
+                </defs>
+                <path id="chart-area" d="" fill="url(#chartGradient)" />
+                <path id="chart-line-actual" d="" fill="none" stroke="hsl(var(--primary))" stroke-width="1.75" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
+                <path id="chart-line-forecast" d="" fill="none" stroke="hsl(var(--primary))" stroke-width="1.75" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 3" style="opacity:0.7" />
+                <!-- vertical divider between actual and forecast data -->
+                <line id="forecast-divider" x1="0" y1="0" x2="0" y2="100" stroke="hsl(var(--muted-foreground))" stroke-width="1.5" stroke-dasharray="2 2" vector-effect="non-scaling-stroke" style="display:none;opacity:0.6" />
+                <!-- crosshair line only — circles live outside the SVG below, since the -->
+                <!-- viewBox's non-uniform stretch (preserveAspectRatio=none) turns <circle> into an ellipse -->
+                <line id="crosshair-line" x1="0" y1="0" x2="0" y2="100" stroke="hsl(var(--muted-foreground))" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" style="display:none" />
+              </svg>
+              <!-- Dots as plain HTML circles (positioned via left/top %) so they stay perfectly round -->
+              <div id="chart-dot" class="pointer-events-none absolute z-10 hidden h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary bg-background"></div>
+              <div id="crosshair-dot" class="pointer-events-none absolute z-20 hidden h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background bg-primary"></div>
+              <!-- "Forecast" label at the actual/forecast boundary -->
+              <div id="forecast-label" class="pointer-events-none absolute z-20 hidden -translate-x-1/2 rounded-md border border-border bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">Forecast</div>
+              <!-- Tooltip readout, positioned in JS -->
+              <div id="chart-tooltip" class="pointer-events-none absolute z-20 hidden rounded-md border border-border bg-card px-3 py-2 text-xs shadow-lg">
+                <div id="chart-tooltip-date" class="mb-0.5 font-medium uppercase tracking-wide text-muted-foreground"></div>
+                <div id="chart-tooltip-rate" class="font-mono text-sm font-semibold text-primary"></div>
+              </div>
+            </div>
+            <!-- X axis -->
+            <div id="chart-xaxis" class="absolute bottom-0 left-12 right-0 h-6 flex items-start justify-between pt-1.5 font-mono text-[11px] text-muted-foreground"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Stats -->
+      <section class="flex flex-col gap-6">
+        <div class="rounded-lg border border-border bg-card text-card-foreground">
+          <div class="flex items-stretch gap-4 p-5">
+            <div class="w-1 shrink-0 rounded-full bg-positive"></div>
+            <div class="min-w-0 flex-1">
+              <div class="mb-2 flex items-center justify-between">
+                <h3 class="text-xs font-medium uppercase tracking-widest text-muted-foreground">Highest — this month</h3>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="hsl(var(--positive))" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17V7h10"/><path d="M7 7l10 10"/></svg>
+              </div>
+              <div id="highest-rate" class="font-heading text-2xl font-bold tabular">— PHP</div>
+              <p id="highest-date" class="mt-1 text-xs text-muted-foreground">—</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="rounded-lg border border-border bg-card text-card-foreground">
+          <div class="flex items-stretch gap-4 p-5">
+            <div class="w-1 shrink-0 rounded-full bg-destructive"></div>
+            <div class="min-w-0 flex-1">
+              <div class="mb-2 flex items-center justify-between">
+                <h3 class="text-xs font-medium uppercase tracking-widest text-muted-foreground">Lowest — this month</h3>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="hsl(var(--destructive))" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7v10h10"/><path d="M17 7L7 17"/></svg>
+              </div>
+              <div id="lowest-rate" class="font-heading text-2xl font-bold tabular">— PHP</div>
+              <p id="lowest-date" class="mt-1 text-xs text-muted-foreground">—</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    // Used only as a fallback if /get-info isn't reachable (e.g. previewing this file with
+    // no backend running) so the dashboard is still demoable. Taken from a real sample
+    // response for GET /get-info?from=usd&to=php.
+    const FALLBACK_DATA = {
+      from: "usd",
+      to: "php",
+      rates: [
+        { date: "2026-07-01T00:00:00", rate: 61.31 },
+        { date: "2026-07-02T00:00:00", rate: 66.68 },
+        { date: "2026-07-03T00:00:00", rate: 66.77 },
+        { date: "2026-07-06T00:00:00", rate: 66.89 },
+        { date: "2026-07-07T00:00:00", rate: 67.09 },
+        { date: "2026-07-08T00:00:00", rate: 67.24 },
+        { date: "2026-07-09T00:00:00", rate: 67.34 },
+        { date: "2026-07-10T00:00:00", rate: 67.43 },
+        { date: "2026-07-13T00:00:00", rate: 67.57 },
+        { date: "2026-07-14T00:00:00", rate: 67.78 },
+        { date: "2026-07-15T00:00:00", rate: 67.9 },
+        { date: "2026-07-16T00:00:00", rate: 67.98 },
+        { date: "2026-07-17T00:00:00", rate: 68.09 },
+        { date: "2026-07-20T00:00:00", rate: 68.24 },
+        { date: "2026-07-21T00:00:00", rate: 68.47 },
+        { date: "2026-07-22T00:00:00", rate: 68.56 },
+        { date: "2026-07-23T00:00:00", rate: 68.65 },
+        { date: "2026-07-24T00:00:00", rate: 68.87 },
+        { date: "2026-07-27T00:00:00", rate: 68.9 },
+        { date: "2026-07-28T00:00:00", rate: 69.05 },
+        { date: "2026-07-29T00:00:00", rate: 69.38 },
+        { date: "2026-07-30T00:00:00", rate: 69.29 },
+        { date: "2026-07-31T00:00:00", rate: 69.63 },
+        { date: "2026-08-03T00:00:00", rate: 69.61 },
+        { date: "2026-08-04T00:00:00", rate: 70.04 },
+        { date: "2026-08-05T00:00:00", rate: 70.09 },
+        { date: "2026-08-06T00:00:00", rate: 70.21 },
+        { date: "2026-08-07T00:00:00", rate: 70.67 },
+        { date: "2026-08-10T00:00:00", rate: 70.67 },
+        { date: "2026-08-11T00:00:00", rate: 70.83 },
+        { date: "2026-08-12T00:00:00", rate: 70.98 },
+        { date: "2026-08-13T00:00:00", rate: 71.31 },
+        { date: "2026-08-14T00:00:00", rate: 71.66 },
+        { date: "2026-08-17T00:00:00", rate: 71.7 },
+        { date: "2026-08-18T00:00:00", rate: 71.75 },
+        { date: "2026-08-19T00:00:00", rate: 72.19 },
+        { date: "2026-08-20T00:00:00", rate: 72.33 },
+        { date: "2026-08-21T00:00:00", rate: 72.44 },
+        { date: "2026-08-24T00:00:00", rate: 72.82 },
+        { date: "2026-08-25T00:00:00", rate: 72.8 },
+        { date: "2026-08-26T00:00:00", rate: 73.14 },
+        { date: "2026-08-27T00:00:00", rate: 73.02 },
+        { date: "2026-08-28T00:00:00", rate: 73.15 },
+        { date: "2026-08-31T00:00:00", rate: 73.85 },
+        { date: "2026-09-01T00:00:00", rate: 74.06 },
+        { date: "2026-09-02T00:00:00", rate: 74.03 },
+        { date: "2026-09-03T00:00:00", rate: 74.25 },
+        { date: "2026-09-04T00:00:00", rate: 74.55 },
+        { date: "2026-09-07T00:00:00", rate: 74.92 },
+        { date: "2026-09-08T00:00:00", rate: 75.28 },
+        { date: "2026-09-09T00:00:00", rate: 75.35 },
+        { date: "2026-09-10T00:00:00", rate: 75.67 },
+        { date: "2026-09-11T00:00:00", rate: 76.02 },
+        { date: "2026-09-14T00:00:00", rate: 76.51 },
+        { date: "2026-09-15T00:00:00", rate: 76.95 },
+        { date: "2026-09-16T00:00:00", rate: 77.1 },
+        { date: "2026-09-17T00:00:00", rate: 77.27 },
+        { date: "2026-09-18T00:00:00", rate: 77.71 },
+      ],
+    };
+
+    const state = {
+      from: "usd",
+      to: "php",
+      currentRate: 0,
+      rates: [], // raw rates from the backend — actual + forecast, unfiltered
+      range: "1W", // "1W" | "1M" | "RANGE"
+      rangeStart: null, // Date — only used when range === "RANGE"
+      rangeEnd: null, // Date — only used when range === "RANGE"
+      chartView: [], // the data currently plotted, for hover lookups
+      chartLo: 0,
+      chartHi: 0,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    const fmtRate = (n) => (n == null || isNaN(n)) ? "—" : Number(n).toFixed(2);
+    const parseDate = (iso) => {
+      const d = new Date(iso);
+      return isNaN(d.getTime()) ? null : d;
+    };
+    const fmtDate = (iso) => {
+      const d = parseDate(iso);
+      if (!d) return "—";
+      return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+    };
+    const fmtDateShort = (iso) => {
+      const d = parseDate(iso);
+      if (!d) return "—";
+      return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    };
+    // Parse a plain "YYYY-MM-DD" (from <input type="date">) as a local-time date,
+    // matching how the backend's date strings are parsed — avoids the UTC/local
+    // off-by-one-day shift that new Date("YYYY-MM-DD") is prone to.
+    const parseInputDate = (value) => {
+      if (!value) return null;
+      const [y, m, d] = value.split("-").map(Number);
+      return new Date(y, m - 1, d);
+    };
+    const toISODate = (d) => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    };
+
+    // "Today" anchored to the user's local date (start of day).
+    function today() {
+      const d = new Date();
+      d.setHours(0, 0, 0, 0);
+      return d;
+    }
+    // Sunday as the first day of the week
+    function startOfWeek(date) {
+      const d = new Date(date);
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() - d.getDay()); // getDay(): 0=Sun ... 6=Sat
+      return d;
+    }
+    function endOfWeek(date) {
+      const d = startOfWeek(date);
+      d.setDate(d.getDate() + 6);
+      d.setHours(23, 59, 59, 999);
+      return d;
+    }
+    function startOfMonth(date) {
+      const d = new Date(date);
+      d.setHours(0, 0, 0, 0);
+      d.setDate(1);
+      return d;
+    }
+    function endOfMonth(date) {
+      const d = new Date(date.getFullYear(), date.getMonth() + 1, 0);
+      d.setHours(23, 59, 59, 999);
+      return d;
+    }
+
+    function filterByDateRange(rates, start, end) {
+      return rates.filter((r) => {
+        const d = parseDate(r.date);
+        return d && d >= start && d <= end;
+      });
+    }
+
+    // The rate to treat as "current": the most recent entry on/before today.
+    // If every entry is in the future (e.g. only forecast data loaded), fall
+    // back to the nearest upcoming entry instead of showing nothing.
+    function getCurrentEntry(rates, t) {
+      if (!rates.length) return null;
+      const past = rates.filter((r) => {
+        const d = parseDate(r.date);
+        return d && d <= t;
+      });
+      if (past.length) {
+        return past.reduce((a, b) => (parseDate(a.date) > parseDate(b.date) ? a : b));
+      }
+      return rates.reduce((a, b) => (parseDate(a.date) < parseDate(b.date) ? a : b));
+    }
+
+    // The entry immediately before a given entry's date, for the day-over-day badge.
+    function getPreviousEntry(rates, entry) {
+      if (!entry) return null;
+      const d0 = parseDate(entry.date);
+      const before = rates.filter((r) => {
+        const d = parseDate(r.date);
+        return d && d < d0;
+      });
+      if (!before.length) return null;
+      return before.reduce((a, b) => (parseDate(a.date) > parseDate(b.date) ? a : b));
+    }
+
+    async function fetchInfo() {
+      const from = $("from-currency").value;
+      const to = $("to-currency").value;
+      state.from = from;
+      state.to = to;
+
+      try {
+        const res = await fetch(`/get-info?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+        if (!res.ok) throw new Error("Request failed");
+        const data = await res.json();
+        state.rates = Array.isArray(data.rates) ? data.rates : [];
+      } catch (err) {
+        // No backend at /get-info (e.g. viewing this file standalone) — use sample data.
+        console.warn("Could not reach /get-info, using fallback sample data:", err);
+        state.rates = FALLBACK_DATA.rates;
+      }
+
+      initRangeInputs();
+      render();
+    }
+
+    // Set min/max (and sensible defaults) on the custom range date pickers so the
+    // user can only pick dates inside the current month.
+    function initRangeInputs() {
+      const t = today();
+      const moStart = startOfMonth(t);
+      const moEnd = endOfMonth(t);
+      const minIso = toISODate(moStart);
+      const maxIso = toISODate(moEnd);
+
+      const startInput = $("range-start");
+      const endInput = $("range-end");
+      startInput.min = minIso;
+      startInput.max = maxIso;
+      endInput.min = minIso;
+      endInput.max = maxIso;
+
+      if (!state.rangeStart) {
+        state.rangeStart = moStart;
+        startInput.value = minIso;
+      }
+      if (!state.rangeEnd) {
+        state.rangeEnd = moEnd;
+        endInput.value = maxIso;
+      }
+    }
+
+    function render() {
+      const { from, to, rates, range } = state;
+      const upperFrom = from.toUpperCase();
+      const upperTo = to.toUpperCase();
+
+      const t = today();
+      const moStart = startOfMonth(t);
+      const moEnd = endOfMonth(t);
+      const monthRates = filterByDateRange(rates, moStart, moEnd);
+
+      // Current rate + converter (derived from the data — the backend response
+      // here has no current_rate field, which is why this used to show 0.00)
+      const curEntry = getCurrentEntry(rates, t);
+      state.currentRate = curEntry ? curEntry.rate : 0;
+      $("current-rate").textContent = curEntry
+        ? `1 ${upperFrom} = ${fmtRate(state.currentRate)} ${upperTo}`
+        : "Rate unavailable";
+      updateConverter();
+      updateChangeBadge(curEntry, getPreviousEntry(rates, curEntry));
+
+      // Stats — always the current month, regardless of the selected range
+      if (monthRates.length) {
+        const sorted = [...monthRates].sort((a, b) => a.rate - b.rate);
+        const low = sorted[0];
+        const high = sorted[sorted.length - 1];
+        $("highest-rate").textContent = `${fmtRate(high.rate)} ${upperTo}`;
+        $("highest-date").textContent = `Recorded on ${fmtDate(high.date)}`;
+        $("lowest-rate").textContent = `${fmtRate(low.rate)} ${upperTo}`;
+        $("lowest-date").textContent = `Recorded on ${fmtDate(low.date)}`;
+      } else {
+        $("highest-rate").textContent = `— ${upperTo}`;
+        $("highest-date").textContent = `—`;
+        $("lowest-rate").textContent = `— ${upperTo}`;
+        $("lowest-date").textContent = `—`;
+      }
+
+      // Chart view depends on the selected range, always clipped to the current month
+      let view;
+      if (range === "1W") {
+        const wkStart = startOfWeek(t);
+        const wkEnd = endOfWeek(t);
+        const start = wkStart > moStart ? wkStart : moStart;
+        const end = wkEnd < moEnd ? wkEnd : moEnd;
+        view = filterByDateRange(rates, start, end);
+      } else if (range === "1M") {
+        view = monthRates;
+      } else {
+        const start = state.rangeStart && state.rangeStart > moStart ? state.rangeStart : moStart;
+        const end = state.rangeEnd && state.rangeEnd < moEnd ? state.rangeEnd : moEnd;
+        view = filterByDateRange(rates, start, end);
+      }
+
+      renderChart(view);
+    }
+
+    function updateConverter() {
+      const amount = parseFloat($("from-amount").value) || 0;
+      $("to-amount").value = (amount * state.currentRate).toFixed(2);
+    }
+
+    function updateChangeBadge(curEntry, prevEntry) {
+      const badge = $("rate-change-badge");
+      if (!curEntry || !prevEntry) {
+        badge.classList.add("hidden");
+        return;
+      }
+      const pct = ((curEntry.rate - prevEntry.rate) / prevEntry.rate) * 100;
+      const up = pct >= 0;
+      badge.classList.remove("hidden");
+      badge.className = "font-mono text-xs font-semibold " + (up ? "text-positive" : "text-destructive");
+      badge.textContent = `${up ? "▲" : "▼"} ${up ? "+" : ""}${pct.toFixed(2)}% vs prev. day`;
+    }
+
+    function renderChart(rates) {
+      const yaxis = $("chart-yaxis");
+      const grid = $("chart-grid");
+      const lineActual = $("chart-line-actual");
+      const lineForecast = $("chart-line-forecast");
+      const area = $("chart-area");
+      const dot = $("chart-dot");
+      const xaxis = $("chart-xaxis");
+      const divider = $("forecast-divider");
+      const forecastLabel = $("forecast-label");
+
+      hideCrosshair();
+      state.chartView = rates;
+
+      if (!rates.length) {
+        yaxis.innerHTML = "";
+        grid.innerHTML = "";
+        xaxis.innerHTML = "";
+        lineActual.setAttribute("d", "");
+        lineForecast.setAttribute("d", "");
+        area.setAttribute("d", "");
+        dot.classList.add("hidden");
+        divider.style.display = "none";
+        forecastLabel.classList.add("hidden");
+        return;
+      }
+
+      const values = rates.map((r) => r.rate);
+      const min = Math.min(...values);
+      const max = Math.max(...values);
+      const range = max - min || 1;
+      const pad = range * 0.1;
+      const lo = min - pad;
+      const hi = max + pad;
+      const span = hi - lo;
+      state.chartLo = lo;
+      state.chartHi = hi;
+
+      // Y axis: 5 ticks
+      const ticks = 5;
+      yaxis.innerHTML = "";
+      grid.innerHTML = "";
+      for (let i = 0; i < ticks; i++) {
+        const v = hi - (span * i) / (ticks - 1);
+        yaxis.innerHTML += `<span>${v.toFixed(2)}</span>`;
+        grid.innerHTML += `<div class="h-px w-full bg-border/50"></div>`;
+      }
+
+      // Build line path. x: 0..100, y: 0..100 (0=top)
+      const n = rates.length;
+      const pts = rates.map((r, i) => {
+        const x = n === 1 ? 0 : (i / (n - 1)) * 100;
+        const y = 100 - ((r.rate - lo) / span) * 100;
+        return [x, y];
+      });
+      state.chartPts = pts;
+
+      // ── Split actual vs forecast at the boundary ──────────────
+      // Actual = entries on/before today; forecast = entries after today.
+      // The divider sits between the last actual and first forecast point.
+      const t = today();
+      let boundaryIdx = -1; // index of the last actual entry
+      for (let i = 0; i < rates.length; i++) {
+        const d = parseDate(rates[i].date);
+        if (d && d <= t) boundaryIdx = i;
+      }
+
+      const buildPath = (start, end) => {
+        if (start < 0 || end >= pts.length || start > end) return "";
+        const slice = pts.slice(start, end + 1);
+        return slice.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(" ");
+      };
+
+      // Actual line: from 0..boundaryIdx (solid)
+      // Forecast line: from boundaryIdx..end (dashed), starts at the last actual point for continuity
+      const actualD = boundaryIdx >= 0 ? buildPath(0, boundaryIdx) : "";
+      const forecastD = boundaryIdx >= 0 && boundaryIdx < pts.length - 1
+        ? buildPath(boundaryIdx, pts.length - 1)
+        : "";
+      lineActual.setAttribute("d", actualD);
+      lineForecast.setAttribute("d", forecastD);
+
+      // Area fill uses the full path (both actual + forecast)
+      const lineD = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(" ");
+      const areaD = `${lineD} L100,100 L0,100 Z`;
+      area.setAttribute("d", areaD);
+
+      // Vertical divider + label at the boundary
+      if (boundaryIdx >= 0 && boundaryIdx < pts.length - 1) {
+        const lastActualX = pts[boundaryIdx][0];
+        const firstForecastX = pts[boundaryIdx + 1][0];
+        const dividerX = (lastActualX + firstForecastX) / 2;
+        divider.setAttribute("x1", dividerX);
+        divider.setAttribute("x2", dividerX);
+        divider.style.display = "";
+        forecastLabel.classList.remove("hidden");
+        forecastLabel.style.left = `${dividerX.toFixed(2)}%`;
+        forecastLabel.style.top = "4px";
+      } else {
+        divider.style.display = "none";
+        forecastLabel.classList.add("hidden");
+      }
+
+      const last = pts[pts.length - 1];
+      dot.style.left = `${last[0].toFixed(2)}%`;
+      dot.style.top = `${last[1].toFixed(2)}%`;
+      dot.classList.remove("hidden");
+
+      // X axis: show ~7 evenly spaced labels
+      const labelCount = Math.min(7, n);
+      xaxis.innerHTML = "";
+      for (let i = 0; i < labelCount; i++) {
+        const idx = Math.round((i / (labelCount - 1)) * (n - 1));
+        xaxis.innerHTML += `<span>${fmtDateShort(rates[idx].date)}</span>`;
+      }
+    }
+
+    // ---- Chart hover / crosshair ----
+    // The plot div (#chart-plot) and the SVG's viewBox share the exact same
+    // 0-100 x/y coordinate space (no padding tricks), so mapping a mouse
+    // position to a data point is just: percent-across-the-box -> nearest index.
+    function hideCrosshair() {
+      $("crosshair-line").style.display = "none";
+      $("crosshair-dot").classList.add("hidden");
+      $("chart-tooltip").classList.add("hidden");
+    }
+
+    function handleChartHover(evt) {
+      const pts = state.chartPts;
+      const view = state.chartView;
+      if (!pts || !pts.length || !view.length) return;
+
+      const plot = $("chart-plot");
+      const rect = plot.getBoundingClientRect();
+      const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+      const clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+      const relX = Math.min(Math.max(clientX - rect.left, 0), rect.width);
+      const pct = (relX / rect.width) * 100;
+
+      const n = pts.length;
+      let idx = n === 1 ? 0 : Math.round((pct / 100) * (n - 1));
+      idx = Math.min(Math.max(idx, 0), n - 1);
+
+      const [px, py] = pts[idx];
+      const entry = view[idx];
+
+      const crosshairLine = $("crosshair-line");
+      const crosshairDot = $("crosshair-dot");
+      crosshairLine.setAttribute("x1", px);
+      crosshairLine.setAttribute("x2", px);
+      crosshairLine.style.display = "";
+      crosshairDot.style.left = `${px.toFixed(2)}%`;
+      crosshairDot.style.top = `${py.toFixed(2)}%`;
+      crosshairDot.classList.remove("hidden");
+
+      const tooltip = $("chart-tooltip");
+      $("chart-tooltip-date").textContent = fmtDate(entry.date);
+      $("chart-tooltip-rate").textContent = `${fmtRate(entry.rate)} ${state.to.toUpperCase()}`;
+      tooltip.classList.remove("hidden");
+
+      // Position tooltip in pixel space, flipping sides near the edges so it
+      // never runs off the plot area.
+      const pxPixel = (px / 100) * rect.width;
+      const pyPixel = (py / 100) * rect.height;
+      const tw = tooltip.offsetWidth || 120;
+      const th = tooltip.offsetHeight || 46;
+      let left = pxPixel + 12;
+      if (left + tw > rect.width) left = pxPixel - tw - 12;
+      let top = pyPixel - th - 12;
+      if (top < 0) top = pyPixel + 12;
+      tooltip.style.left = `${left}px`;
+      tooltip.style.top = `${top}px`;
+    }
+
+    const chartPlotEl = $("chart-plot");
+    chartPlotEl.addEventListener("mousemove", handleChartHover);
+    chartPlotEl.addEventListener("mouseleave", hideCrosshair);
+    chartPlotEl.addEventListener("touchmove", (e) => { handleChartHover(e); e.preventDefault(); }, { passive: false });
+    chartPlotEl.addEventListener("touchend", hideCrosshair);
+
+    // Event listeners
+    $("from-currency").addEventListener("change", fetchInfo);
+    $("to-currency").addEventListener("change", fetchInfo);
+    $("from-amount").addEventListener("input", updateConverter);
+    $("swap-btn").addEventListener("click", () => {
+      const f = $("from-currency");
+      const t = $("to-currency");
+      [f.value, t.value] = [t.value, f.value];
+      fetchInfo();
+    });
+
+    // Range buttons
+    document.querySelectorAll(".range-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".range-btn").forEach((b) => b.setAttribute("data-active", "false"));
+        btn.setAttribute("data-active", "true");
+        state.range = btn.dataset.range;
+
+        const picker = $("range-date-picker");
+        const isRange = state.range === "RANGE";
+        picker.classList.toggle("hidden", !isRange);
+        picker.classList.toggle("flex", isRange);
+
+        render();
+      });
+    });
+
+    // Custom range date pickers (bounded to the current month via min/max set in initRangeInputs)
+    $("range-start").addEventListener("change", (e) => {
+      const s = parseInputDate(e.target.value);
+      if (!s) return;
+      if (state.rangeEnd && s > state.rangeEnd) {
+        state.rangeEnd = s;
+        $("range-end").value = e.target.value;
+      }
+      state.rangeStart = s;
+      render();
+    });
+    $("range-end").addEventListener("change", (e) => {
+      const en = parseInputDate(e.target.value);
+      if (!en) return;
+      if (state.rangeStart && en < state.rangeStart) {
+        state.rangeStart = en;
+        $("range-start").value = e.target.value;
+      }
+      state.rangeEnd = en;
+      render();
+    });
+
+    // Initial load
+    fetchInfo();
+  </script>
+</body>
+</html>

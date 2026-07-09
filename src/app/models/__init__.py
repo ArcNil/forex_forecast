@@ -1,0 +1,1 @@
+from .forex_pair_model import ForexPair, DailyRate

@@ -1,0 +1,11 @@
+services:
+  web:
+    build: ./src
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./src:/app
+    environment:
+      - FLASK_ENV=development
+      - SECRET_KEY=your-secret-key-here
+      - DATABASE_URL=sqlite:///forex.db
