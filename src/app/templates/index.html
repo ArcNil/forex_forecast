@@ -265,7 +265,7 @@
             <h2 class="font-heading text-xl font-semibold leading-tight">Exchange Rate History</h2>
           </div>
           <div class="flex flex-wrap items-center gap-4">
-            <!-- Custom range date pickers — only shown when "Range" is active. Bounded to the current month. -->
+            <!-- Custom range date pickers — only shown when "Range" is active. Bounded to the loaded data (earliest record → latest forecast). -->
             <div id="range-date-picker" class="hidden items-center gap-2">
               <input id="range-start" type="date" aria-label="Range start date" class="h-9 rounded-md border border-input bg-background px-2 text-xs font-mono text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background" />
               <span class="text-xs text-muted-foreground">to</span>
@@ -551,14 +551,31 @@
       render();
     }
 
-    // Set min/max (and sensible defaults) on the custom range date pickers so the
-    // user can only pick dates inside the current month.
+    // Earliest and latest dates available in the loaded rates (actual + forecast).
+    // Used to bound the custom Range date pickers so the user can scrub across the
+    // full dataset, not just the current month.
+    function getDataBounds(rates) {
+      if (!rates.length) {
+        const t = today();
+        return { min: startOfMonth(t), max: endOfMonth(t) };
+      }
+      const dates = rates.map((r) => parseDate(r.date)).filter(Boolean);
+      if (!dates.length) {
+        const t = today();
+        return { min: startOfMonth(t), max: endOfMonth(t) };
+      }
+      const min = dates.reduce((a, b) => (a < b ? a : b));
+      const max = dates.reduce((a, b) => (a > b ? a : b));
+      return { min, max };
+    }
+
+    // Set min/max (and sensible defaults) on the custom range date pickers. The
+    // range spans the full loaded dataset — from the earliest actual record up to
+    // the latest forecast — so users can explore any window, not just this month.
     function initRangeInputs() {
-      const t = today();
-      const moStart = startOfMonth(t);
-      const moEnd = endOfMonth(t);
-      const minIso = toISODate(moStart);
-      const maxIso = toISODate(moEnd);
+      const { min: dataMin, max: dataMax } = getDataBounds(state.rates);
+      const minIso = toISODate(dataMin);
+      const maxIso = toISODate(dataMax);
 
       const startInput = $("range-start");
       const endInput = $("range-end");
@@ -568,11 +585,11 @@
       endInput.max = maxIso;
 
       if (!state.rangeStart) {
-        state.rangeStart = moStart;
+        state.rangeStart = dataMin;
         startInput.value = minIso;
       }
       if (!state.rangeEnd) {
-        state.rangeEnd = moEnd;
+        state.rangeEnd = dataMax;
         endInput.value = maxIso;
       }
     }
@@ -613,19 +630,24 @@
         $("lowest-date").textContent = `—`;
       }
 
-      // Chart view depends on the selected range, always clipped to the current month
+      // Chart view depends on the selected range.
+      // 1W: rolling 7-day window ending at the close of the current week, so any
+      //     forecasted days remaining in the week are shown alongside actuals.
+      // 1M: current calendar month (actuals + any forecast already in the month).
+      // RANGE: user-selected window, bounded only by the loaded data (earliest
+      //        actual record up to latest forecast) — not clipped to this month.
       let view;
       if (range === "1W") {
-        const wkStart = startOfWeek(t);
-        const wkEnd = endOfWeek(t);
-        const start = wkStart > moStart ? wkStart : moStart;
-        const end = wkEnd < moEnd ? wkEnd : moEnd;
+        const start = new Date(t);
+        start.setDate(start.getDate() - 6);
+        const end = endOfWeek(t);
         view = filterByDateRange(rates, start, end);
       } else if (range === "1M") {
         view = monthRates;
       } else {
-        const start = state.rangeStart && state.rangeStart > moStart ? state.rangeStart : moStart;
-        const end = state.rangeEnd && state.rangeEnd < moEnd ? state.rangeEnd : moEnd;
+        const { min: dataMin, max: dataMax } = getDataBounds(rates);
+        const start = state.rangeStart && state.rangeStart > dataMin ? state.rangeStart : dataMin;
+        const end = state.rangeEnd && state.rangeEnd < dataMax ? state.rangeEnd : dataMax;
         view = filterByDateRange(rates, start, end);
       }
 
@@ -762,7 +784,7 @@
       const labelCount = Math.min(7, n);
       xaxis.innerHTML = "";
       for (let i = 0; i < labelCount; i++) {
-        const idx = Math.round((i / (labelCount - 1)) * (n - 1));
+        const idx = labelCount === 1 ? 0 : Math.round((i / (labelCount - 1)) * (n - 1));
         xaxis.innerHTML += `<span>${fmtDateShort(rates[idx].date)}</span>`;
       }
     }

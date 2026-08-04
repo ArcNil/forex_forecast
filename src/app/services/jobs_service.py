@@ -18,7 +18,11 @@ from app.models.forex_pair_model import ForexPair
 def add_update_forex_pair_record():
 
     try:
-        END_DATE   = datetime.today().strftime("%Y-%m-%d")
+        # yfinance's `end` parameter is EXCLUSIVE, so use tomorrow as the end
+        # date to ensure today's actual close is included in the pull. Without
+        # this, the current day is always missing and gets filled with a
+        # forecast value instead of the real Yahoo rate.
+        END_DATE   = (datetime.today() + timedelta(days=1)).strftime("%Y-%m-%d")
         YEAR = 1
         START_DATE = (datetime.today() - timedelta(days=365 * YEAR)).strftime("%Y-%m-%d")
 
@@ -199,8 +203,8 @@ def add_update_forex_pair_record():
 
             FORECAST_DAYS = 180   # change this to however far ahead you want
 
-            last_actual_date = df_prophet["ds"].max()
-            future    = model.make_future_dataframe(periods=FORECAST_DAYS, freq="B")  # "B" = business days
+            last_actual_date = df_prophet["ds"].max().normalize()
+            future = model.make_future_dataframe(periods=FORECAST_DAYS, freq="B")  # "B" = business days
             future = future[future["ds"] > last_actual_date]
 
             if use_prophet:
@@ -226,7 +230,31 @@ def add_update_forex_pair_record():
             # DB insert with "float() argument must be a real number, not NaTType".
             forecast_norm = forecast_norm.dropna(subset=["ds", "rate"])
             forecast_norm = forecast_norm[np.isfinite(forecast_norm["rate"])]
+            forecast_norm["ds"] = pd.to_datetime(forecast_norm["ds"]).dt.normalize()
 
+            # Expand the business-day forecast to a daily calendar and fill closed
+            # days (weekends/market closures) with the latest available prior value.
+            calendar_dates = pd.date_range(
+                start=last_actual_date + pd.Timedelta(days=1),
+                periods=FORECAST_DAYS,
+                freq="D",
+            )
+            calendar_forecast = pd.DataFrame({"ds": calendar_dates, "rate": np.nan})
+
+            for _, row in forecast_norm.iterrows():
+                row_date = pd.Timestamp(row["ds"]).normalize()
+                matches = calendar_forecast["ds"] == row_date
+                if matches.any():
+                    calendar_forecast.loc[matches, "rate"] = float(row["rate"])
+
+            if calendar_forecast["rate"].isna().all():
+                calendar_forecast["rate"] = float(df_prophet["y"].iloc[-1])
+            else:
+                if pd.isna(calendar_forecast["rate"].iloc[0]):
+                    calendar_forecast.loc[0, "rate"] = float(df_prophet["y"].iloc[-1])
+                calendar_forecast["rate"] = calendar_forecast["rate"].ffill()
+
+            forecast_norm = calendar_forecast.copy()
             forecasts_records = forecast_norm.copy()
 
 

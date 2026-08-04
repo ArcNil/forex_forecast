@@ -30,12 +30,17 @@ def create_app():
     migrate.init_app(app)
 
     from app.routes.main_routes import bp as main_bp
+    from app.services.jobs_service import add_update_forex_pair_record
 
     app.register_blueprint(main_bp)
 
     from app.cronjobs.jobs import init_scheduler
 
-    
+    @app.cli.command("update-forex")
+    def update_forex_command():
+        """Manually trigger the forex data update job."""
+        add_update_forex_pair_record()
+        print("Forex update job completed")
 
     with app.app_context():
         db.create_all()
