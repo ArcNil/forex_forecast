@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html class="dark" lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+  <title>Forecast Accuracy — Forex Forecast</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Design tokens: deep ink-navy ground, warm gold accent (currency/metal association), -->
+  <!-- Space Grotesk for display, Inter for body, JetBrains Mono (tabular) for all figures. -->
+  <script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            border: "hsl(var(--border))",
+            input: "hsl(var(--input))",
+            ring: "hsl(var(--ring))",
+            background: "hsl(var(--background))",
+            foreground: "hsl(var(--foreground))",
+            primary: { DEFAULT: "hsl(var(--primary))", foreground: "hsl(var(--primary-foreground))" },
+            secondary: { DEFAULT: "hsl(var(--secondary))", foreground: "hsl(var(--secondary-foreground))" },
+            destructive: { DEFAULT: "hsl(var(--destructive))", foreground: "hsl(var(--destructive-foreground))" },
+            positive: { DEFAULT: "hsl(var(--positive))", foreground: "hsl(var(--positive-foreground))" },
+            low: { DEFAULT: "hsl(var(--low))", foreground: "hsl(var(--low-foreground))" },
+            muted: { DEFAULT: "hsl(var(--muted))", foreground: "hsl(var(--muted-foreground))" },
+            accent: { DEFAULT: "hsl(var(--accent))", foreground: "hsl(var(--accent-foreground))" },
+            card: { DEFAULT: "hsl(var(--card))", foreground: "hsl(var(--card-foreground))" },
+          },
+          borderRadius: { lg: "var(--radius)", md: "calc(var(--radius) - 3px)", sm: "calc(var(--radius) - 6px)" },
+          fontFamily: { sans: ["Inter", "sans-serif"], heading: ["Space Grotesk", "sans-serif"], mono: ["JetBrains Mono", "monospace"] },
+          maxWidth: { container: "1360px" },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    :root {
+      --background: 224 32% 6%;
+      --foreground: 210 28% 92%;
+      --card: 223 28% 9%;
+      --card-foreground: 210 28% 92%;
+      --primary: 38 92% 58%;
+      --primary-foreground: 32 45% 9%;
+      --secondary: 220 18% 18%;
+      --secondary-foreground: 210 24% 92%;
+      --muted: 222 20% 13%;
+      --muted-foreground: 216 14% 60%;
+      --accent: 222 20% 15%;
+      --accent-foreground: 210 28% 92%;
+      --destructive: 352 78% 62%;
+      --destructive-foreground: 352 45% 10%;
+      --positive: 152 55% 48%;
+      --positive-foreground: 152 45% 8%;
+      /* "Low" is a neutral cool tone paired with the warm gold "high" tone below — */
+      /* direction of a forecast miss is not good/bad, so we avoid red/green here. */
+      --low: 205 65% 64%;
+      --low-foreground: 205 45% 10%;
+      --border: 222 18% 16%;
+      --input: 222 18% 16%;
+      --ring: 38 92% 58%;
+      --radius: 0.75rem;
+    }
+    body { font-family: "Inter", sans-serif; }
+    .font-mono, .tabular { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+    /* Visible keyboard focus everywhere, incl. inside the dark chrome */
+    a:focus-visible, button:focus-visible {
+      outline: 2px solid hsl(var(--ring));
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+
+    /* subtle live-pulse for the current-rate indicator */
+    @keyframes pulse-ring {
+      0% { box-shadow: 0 0 0 0 hsl(var(--primary) / 0.55); }
+      100% { box-shadow: 0 0 0 8px hsl(var(--primary) / 0); }
+    }
+    .live-dot { animation: pulse-ring 1.8s ease-out infinite; }
+
+    /* custom select chevron so native selects match the rest of the system */
+    select.ff-select {
+      appearance: none;
+      -webkit-appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238B93A7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 0.75rem center;
+      background-size: 16px;
+    }
+
+    #swap-btn svg { transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1); }
+    #swap-btn:hover svg { transform: rotate(180deg); }
+
+    @media (prefers-reduced-motion: reduce) {
+      .live-dot, .animate-spin, .animate-pulse { animation: none !important; }
+    }
+
+    .range-tab { position: relative; }
+    .range-tab::after {
+      content: "";
+      position: absolute;
+      left: 0.75rem; right: 0.75rem; bottom: -1px;
+      height: 2px;
+      background: hsl(var(--primary));
+      transform: scaleX(0);
+      transition: transform 0.2s ease;
+    }
+    .range-tab[data-active="true"]::after { transform: scaleX(1); }
+    .range-tab[data-active="true"] { color: hsl(var(--foreground)); }
+  </style>
+</head>
+
+<body class="min-h-screen bg-background text-foreground flex flex-col">
+  <!-- Top Nav -->
+  <header class="sticky top-0 z-40 w-full border-b border-border bg-background/85 backdrop-blur">
+    <div class="mx-auto flex h-16 max-w-container items-center justify-between px-6">
+      <div class="flex items-center gap-2">
+        <span class="relative flex h-2 w-2">
+          <span class="live-dot absolute inline-flex h-2 w-2 rounded-full bg-primary"></span>
+          <span class="relative inline-flex h-2 w-2 rounded-full bg-primary"></span>
+        </span>
+        <span class="font-heading text-lg font-bold tracking-tight">Forex Forecast</span>
+      </div>
+
+      <nav class="hidden items-center gap-6 md:flex">
+        <a class="range-tab py-2 text-sm font-medium text-muted-foreground" href="/">Dashboard</a>
+        <a class="range-tab py-2 text-sm font-medium text-foreground" data-active="true" href="/evals">Accuracy</a>
+      </nav>
+
+      <!-- Mobile menu toggle -->
+      <button
+        id="menu-toggle"
+        class="flex h-9 w-9 items-center justify-center rounded-md border border-border text-foreground md:hidden"
+        aria-expanded="false"
+        aria-controls="mobile-menu"
+        aria-label="Open navigation menu"
+      >
+        <svg id="menu-icon-open" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        <svg id="menu-icon-close" class="hidden h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+
+    <!-- Mobile menu panel -->
+    <nav id="mobile-menu" class="hidden border-t border-border px-6 py-3 md:hidden">
+      <a class="block py-2 text-sm font-medium text-muted-foreground" href="/">Dashboard</a>
+      <a class="block py-2 text-sm font-medium text-foreground" href="/evals">Accuracy</a>
+    </nav>
+  </header>
+
+  <main class="mx-auto w-full max-w-container flex-grow space-y-6 px-6 py-10">
+    <!-- Page header -->
+    <section class="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <span class="text-xs font-medium uppercase tracking-widest text-muted-foreground">Forecast Accuracy</span>
+        <h1 class="font-heading text-2xl font-semibold leading-tight">How accurate are our forecasts?</h1>
+        <p class="max-w-2xl text-sm text-muted-foreground">
+          How far off our predicted rates were from the real rates, measured in <span id="unit-label"></span>. 0 means we were exactly right.
+        </p>
+      </div>
+      <p id="updated-at" class="text-xs text-muted-foreground"></p>
+    </section>
+
+    <!-- Hero: Currency Converter -->
+    <section class="rounded-lg border border-border bg-card text-card-foreground">
+      <div class="flex flex-col gap-1 border-b border-border p-6">
+        <span class="text-xs font-medium uppercase tracking-widest text-muted-foreground">Converter</span>
+        <h2 class="font-heading text-xl font-semibold leading-tight">Currency Converter</h2>
+      </div>
+      <div class="space-y-6 p-6">
+        <div class="flex flex-col items-stretch gap-3 md:flex-row md:items-end">
+          <!-- From -->
+          <div class="w-full space-y-2">
+            <label class="text-xs font-medium uppercase tracking-widest text-muted-foreground">From</label>
+            <select id="from-currency" class="ff-select flex h-11 w-full items-center rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background">
+              <option value="aed">AED — UAE Dirham</option>
+              <option value="ars">ARS — Argentine Peso</option>
+              <option value="aud">AUD — Australian Dollar</option>
+              <option value="bhd">BHD — Bahraini Dinar</option>
+              <option value="brl">BRL — Brazilian Real</option>
+              <option value="cad">CAD — Canadian Dollar</option>
+              <option value="chf">CHF — Swiss Franc</option>
+              <option value="clp">CLP — Chilean Peso</option>
+              <option value="cnh">CNH — Chinese Renminbi (Offshore)</option>
+              <option value="cny">CNY — Chinese Yuan</option>
+              <option value="cop">COP — Colombian Peso</option>
+              <option value="czk">CZK — Czech Koruna</option>
+              <option value="dkk">DKK — Danish Krone</option>
+              <option value="egp">EGP — Egyptian Pound</option>
+              <option value="eur">EUR — Euro</option>
+              <option value="gbp">GBP — British Pound</option>
+              <option value="hkd">HKD — Hong Kong Dollar</option>
+              <option value="huf">HUF — Hungarian Forint</option>
+              <option value="idr">IDR — Indonesian Rupiah</option>
+              <option value="ils">ILS — Israeli Shekel</option>
+              <option value="inr">INR — Indian Rupee</option>
+              <option value="jpy">JPY — Japanese Yen</option>
+              <option value="krw">KRW — South Korean Won</option>
+              <option value="kwd">KWD — Kuwaiti Dinar</option>
+              <option value="mxn">MXN — Mexican Peso</option>
+              <option value="myr">MYR — Malaysian Ringgit</option>
+              <option value="ngn">NGN — Nigerian Naira</option>
+              <option value="nok">NOK — Norwegian Krone</option>
+              <option value="nzd">NZD — New Zealand Dollar</option>
+              <option value="omr">OMR — Omani Rial</option>
+              <option value="pen">PEN — Peruvian Sol</option>
+              <option value="php">PHP — Philippine Peso</option>
+              <option value="pln">PLN — Polish Zloty</option>
+              <option value="qar">QAR — Qatari Riyal</option>
+              <option value="ron">RON — Romanian Leu</option>
+              <option value="rub">RUB — Russian Ruble</option>
+              <option value="sar">SAR — Saudi Riyal</option>
+              <option value="sek">SEK — Swedish Krona</option>
+              <option value="sgd">SGD — Singapore Dollar</option>
+              <option value="thb">THB — Thai Baht</option>
+              <option value="try">TRY — Turkish Lira</option>
+              <option value="twd">TWD — Taiwan Dollar</option>
+              <option value="usd" selected>USD — US Dollar</option>
+              <option value="vnd">VND — Vietnamese Dong</option>
+              <option value="zar">ZAR — South African Rand</option>
+            </select>
+            <input id="from-amount" class="flex h-12 w-full rounded-md border border-input bg-background px-3 py-2 text-right font-mono tabular text-xl focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background" type="text" value="1.00" />
+          </div>
+
+          <button id="swap-btn" class="inline-flex h-11 w-11 shrink-0 items-center justify-center self-center rounded-full border border-primary/40 text-primary hover:bg-primary/10" aria-label="Swap currencies">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10l5-5 5 5M7 14l5 5 5-5"/></svg>
+          </button>
+
+          <!-- To -->
+          <div class="w-full space-y-2">
+            <label class="text-xs font-medium uppercase tracking-widest text-muted-foreground">To</label>
+            <select id="to-currency" class="ff-select flex h-11 w-full items-center rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background">
+              <option value="aed">AED — UAE Dirham</option>
+              <option value="ars">ARS — Argentine Peso</option>
+              <option value="aud">AUD — Australian Dollar</option>
+              <option value="bhd">BHD — Bahraini Dinar</option>
+              <option value="brl">BRL — Brazilian Real</option>
+              <option value="cad">CAD — Canadian Dollar</option>
+              <option value="chf">CHF — Swiss Franc</option>
+              <option value="clp">CLP — Chilean Peso</option>
+              <option value="cnh">CNH — Chinese Renminbi (Offshore)</option>
+              <option value="cny">CNY — Chinese Yuan</option>
+              <option value="cop">COP — Colombian Peso</option>
+              <option value="czk">CZK — Czech Koruna</option>
+              <option value="dkk">DKK — Danish Krone</option>
+              <option value="egp">EGP — Egyptian Pound</option>
+              <option value="eur">EUR — Euro</option>
+              <option value="gbp">GBP — British Pound</option>
+              <option value="hkd">HKD — Hong Kong Dollar</option>
+              <option value="huf">HUF — Hungarian Forint</option>
+              <option value="idr">IDR — Indonesian Rupiah</option>
+              <option value="ils">ILS — Israeli Shekel</option>
+              <option value="inr">INR — Indian Rupee</option>
+              <option value="jpy">JPY — Japanese Yen</option>
+              <option value="krw">KRW — South Korean Won</option>
+              <option value="kwd">KWD — Kuwaiti Dinar</option>
+              <option value="mxn">MXN — Mexican Peso</option>
+              <option value="myr">MYR — Malaysian Ringgit</option>
+              <option value="ngn">NGN — Nigerian Naira</option>
+              <option value="nok">NOK — Norwegian Krone</option>
+              <option value="nzd">NZD — New Zealand Dollar</option>
+              <option value="omr">OMR — Omani Rial</option>
+              <option value="pen">PEN — Peruvian Sol</option>
+              <option value="php" selected>PHP — Philippine Peso</option>
+              <option value="pln">PLN — Polish Zloty</option>
+              <option value="qar">QAR — Qatari Riyal</option>
+              <option value="ron">RON — Romanian Leu</option>
+              <option value="rub">RUB — Russian Ruble</option>
+              <option value="sar">SAR — Saudi Riyal</option>
+              <option value="sek">SEK — Swedish Krona</option>
+              <option value="sgd">SGD — Singapore Dollar</option>
+              <option value="thb">THB — Thai Baht</option>
+              <option value="try">TRY — Turkish Lira</option>
+              <option value="twd">TWD — Taiwan Dollar</option>
+              <option value="usd">USD — US Dollar</option>
+              <option value="vnd">VND — Vietnamese Dong</option>
+              <option value="zar">ZAR — South African Rand</option>
+            </select>
+            <input id="to-amount" class="flex h-12 w-full rounded-md border border-input bg-muted px-3 py-2 text-right font-mono tabular text-xl text-primary focus:outline-none" type="text" value="—" readonly />
+          </div>
+        </div>
+
+        <!-- Rate summary -->
+        <div class="flex flex-col items-center justify-between gap-5 rounded-md border border-border bg-background/60 p-5 sm:flex-row">
+          <div class="text-center sm:text-left">
+            <div class="mb-1 text-xs font-medium uppercase tracking-widest text-muted-foreground">Current exchange rate</div>
+            <div class="flex items-baseline justify-center gap-2 sm:justify-start">
+              <span id="current-rate" class="font-heading text-3xl font-bold tabular">— USD = — PHP</span>
+              <span id="rate-change-badge" class="hidden font-mono text-xs font-semibold"></span>
+            </div>
+          </div>
+          <button class="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 sm:w-auto">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            Set Rate Alert
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Loading state: skeleton matching the final layout, to avoid a layout jump and show what's coming -->
+    <div id="loading-state" role="status" aria-live="polite" class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <span class="sr-only">Loading evaluation data…</span>
+      <div class="animate-pulse rounded-lg border border-border bg-card" aria-hidden="true">
+        <div class="flex items-center justify-between border-b border-border p-6">
+          <div class="space-y-2">
+            <div class="h-3 w-16 rounded bg-muted"></div>
+            <div class="h-5 w-32 rounded bg-muted"></div>
+          </div>
+          <div class="h-6 w-8 rounded-full bg-muted"></div>
+        </div>
+        <div class="space-y-6 p-6">
+          <div class="grid grid-cols-3 gap-3">
+            <div class="h-16 rounded-md bg-muted"></div>
+            <div class="h-16 rounded-md bg-muted"></div>
+            <div class="h-16 rounded-md bg-muted"></div>
+          </div>
+          <div class="h-48 rounded-md bg-muted"></div>
+        </div>
+      </div>
+      <div class="hidden animate-pulse rounded-lg border border-border bg-card lg:block" aria-hidden="true">
+        <div class="flex items-center justify-between border-b border-border p-6">
+          <div class="space-y-2">
+            <div class="h-3 w-16 rounded bg-muted"></div>
+            <div class="h-5 w-32 rounded bg-muted"></div>
+          </div>
+          <div class="h-6 w-8 rounded-full bg-muted"></div>
+        </div>
+        <div class="space-y-6 p-6">
+          <div class="grid grid-cols-3 gap-3">
+            <div class="h-16 rounded-md bg-muted"></div>
+            <div class="h-16 rounded-md bg-muted"></div>
+            <div class="h-16 rounded-md bg-muted"></div>
+          </div>
+          <div class="h-48 rounded-md bg-muted"></div>
+        </div>
+      </div>
+      <div class="hidden animate-pulse rounded-lg border border-border bg-card lg:block" aria-hidden="true">
+        <div class="flex items-center justify-between border-b border-border p-6">
+          <div class="space-y-2">
+            <div class="h-3 w-16 rounded bg-muted"></div>
+            <div class="h-5 w-32 rounded bg-muted"></div>
+          </div>
+          <div class="h-6 w-8 rounded-full bg-muted"></div>
+        </div>
+        <div class="space-y-6 p-6">
+          <div class="grid grid-cols-3 gap-3">
+            <div class="h-16 rounded-md bg-muted"></div>
+            <div class="h-16 rounded-md bg-muted"></div>
+            <div class="h-16 rounded-md bg-muted"></div>
+          </div>
+          <div class="h-48 rounded-md bg-muted"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- No data state (nothing evaluated anywhere yet, or a load error) -->
+    <section id="no-data-state" role="status" aria-live="polite" class="hidden flex-col items-center justify-center gap-3 rounded-lg border border-border bg-card py-24 text-center">
+      <div class="flex h-14 w-14 items-center justify-center rounded-full border border-border bg-muted">
+        <svg class="h-6 w-6 text-muted-foreground" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-6 4 3 5-7"/></svg>
+      </div>
+      <div>
+        <h2 id="no-data-title" class="font-heading text-lg font-semibold">No data found</h2>
+        <p id="no-data-desc" class="mt-1 max-w-md text-sm text-muted-foreground">
+          There are no evaluated forecasts yet. Evaluations are calculated once
+          actual rates become available for each time range.
+        </p>
+      </div>
+    </section>
+
+    <!-- Cards grid -->
+    <div id="cards-grid" class="hidden grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <!-- Day -->
+      <section data-card="day" class="flex flex-col rounded-lg border border-border bg-card text-card-foreground">
+        <div class="flex items-center justify-between border-b border-border p-6">
+          <div class="flex flex-col gap-1">
+            <span class="text-xs font-medium uppercase tracking-widest text-muted-foreground">Next Day</span>
+            <h2 class="font-heading text-xl font-semibold leading-tight">1-Day Forecasts</h2>
+          </div>
+          <span id="day-count" class="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 font-mono text-xs font-semibold text-primary">0</span>
+        </div>
+
+        <!-- Per-card empty state: shown instead of hiding the whole card, so the grid never has a blank gap -->
+        <div data-empty class="hidden flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
+          <div class="flex h-10 w-10 items-center justify-center rounded-full border border-dashed border-border text-muted-foreground">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>
+          </div>
+          <p class="max-w-[220px] text-xs text-muted-foreground">No 1-day forecasts have been scored yet. They're scored once the actual rate comes in.</p>
+        </div>
+
+        <div data-body class="hidden flex flex-1 flex-col gap-6 p-6">
+          <div class="grid grid-cols-3 gap-3">
+            <div class="rounded-md border border-border bg-background/60 p-4">
+              <div class="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
+                Typical miss
+                <span class="sr-only"> — average absolute difference between forecast and actual rate</span>
+              </div>
+              <div id="day-mean" class="mt-1 font-heading text-2xl font-bold tabular">—</div>
+            </div>
+            <div class="rounded-md border border-border bg-background/60 p-4">
+              <div class="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">▲ Biggest overshoot</div>
+              <div id="day-max" class="mt-1 font-heading text-2xl font-bold tabular text-primary">—</div>
+              <div class="mt-0.5 text-[10px] text-muted-foreground">Largest single miss, not typical</div>
+            </div>
+            <div class="rounded-md border border-border bg-background/60 p-4">
+              <div class="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">▼ Biggest undershoot</div>
+              <div id="day-min" class="mt-1 font-heading text-2xl font-bold tabular text-low">—</div>
+              <div class="mt-0.5 text-[10px] text-muted-foreground">Largest single miss, not typical</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Week -->
+      <section data-card="week" class="flex flex-col rounded-lg border border-border bg-card text-card-foreground">
+        <div class="flex items-center justify-between border-b border-border p-6">
+          <div class="flex flex-col gap-1">
+            <span class="text-xs font-medium uppercase tracking-widest text-muted-foreground">Next Week</span>
+            <h2 class="font-heading text-xl font-semibold leading-tight">1-Week Forecasts</h2>
+          </div>
+          <span id="week-count" class="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 font-mono text-xs font-semibold text-primary">0</span>
+        </div>
+
+        <div data-empty class="hidden flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
+          <div class="flex h-10 w-10 items-center justify-center rounded-full border border-dashed border-border text-muted-foreground">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>
+          </div>
+          <p class="max-w-[220px] text-xs text-muted-foreground">No 1-week forecasts have been scored yet. They're scored once the actual rate comes in.</p>
+        </div>
+
+        <div data-body class="hidden flex flex-1 flex-col gap-6 p-6">
+          <div class="grid grid-cols-3 gap-3">
+            <div class="rounded-md border border-border bg-background/60 p-4">
+              <div class="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
+                Typical miss
+                <span class="sr-only"> — average absolute difference between forecast and actual rate</span>
+              </div>
+              <div id="week-mean" class="mt-1 font-heading text-2xl font-bold tabular">—</div>
+            </div>
+            <div class="rounded-md border border-border bg-background/60 p-4">
+              <div class="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">▲ Biggest overshoot</div>
+              <div id="week-max" class="mt-1 font-heading text-2xl font-bold tabular text-primary">—</div>
+              <div class="mt-0.5 text-[10px] text-muted-foreground">Largest single miss, not typical</div>
+            </div>
+            <div class="rounded-md border border-border bg-background/60 p-4">
+              <div class="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">▼ Biggest undershoot</div>
+              <div id="week-min" class="mt-1 font-heading text-2xl font-bold tabular text-low">—</div>
+              <div class="mt-0.5 text-[10px] text-muted-foreground">Largest single miss, not typical</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Month -->
+      <section data-card="month" class="flex flex-col rounded-lg border border-border bg-card text-card-foreground">
+        <div class="flex items-center justify-between border-b border-border p-6">
+          <div class="flex flex-col gap-1">
+            <span class="text-xs font-medium uppercase tracking-widest text-muted-foreground">Next Month</span>
+            <h2 class="font-heading text-xl font-semibold leading-tight">1-Month Forecasts</h2>
+          </div>
+          <span id="month-count" class="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 font-mono text-xs font-semibold text-primary">0</span>
+        </div>
+
+        <div data-empty class="hidden flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
+          <div class="flex h-10 w-10 items-center justify-center rounded-full border border-dashed border-border text-muted-foreground">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>
+          </div>
+          <p class="max-w-[220px] text-xs text-muted-foreground">No 1-month forecasts have been scored yet. They're scored once the actual rate comes in.</p>
+        </div>
+
+        <div data-body class="hidden flex flex-1 flex-col gap-6 p-6">
+          <div class="grid grid-cols-3 gap-3">
+            <div class="rounded-md border border-border bg-background/60 p-4">
+              <div class="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
+                Typical miss
+                <span class="sr-only"> — average absolute difference between forecast and actual rate</span>
+              </div>
+              <div id="month-mean" class="mt-1 font-heading text-2xl font-bold tabular">—</div>
+            </div>
+            <div class="rounded-md border border-border bg-background/60 p-4">
+              <div class="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">▲ Biggest overshoot</div>
+              <div id="month-max" class="mt-1 font-heading text-2xl font-bold tabular text-primary">—</div>
+              <div class="mt-0.5 text-[10px] text-muted-foreground">Largest single miss, not typical</div>
+            </div>
+            <div class="rounded-md border border-border bg-background/60 p-4">
+              <div class="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">▼ Biggest undershoot</div>
+              <div id="month-min" class="mt-1 font-heading text-2xl font-bold tabular text-low">—</div>
+              <div class="mt-0.5 text-[10px] text-muted-foreground">Largest single miss, not typical</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    // The unit the forecast misses are measured in — here the quote currency (PHP).
+    const UNIT = "PHP";
+    document.getElementById("unit-label").textContent = UNIT;
+
+    const fmtNum = (n) => (n == null || isNaN(n)) ? "—" : Number(n).toFixed(2);
+    const fmtSigned = (n) => (n == null || isNaN(n)) ? "—" : `${n > 0 ? "+" : ""}${Number(n).toFixed(2)}`;
+    const fmtCount = (n) => (n == null || isNaN(n)) ? "0" : Number(n).toLocaleString();
+
+    // ---- Mobile nav ----
+    const menuToggle = $("menu-toggle");
+    const mobileMenu = $("mobile-menu");
+    menuToggle.addEventListener("click", () => {
+      const isOpen = mobileMenu.classList.toggle("hidden") === false;
+      menuToggle.setAttribute("aria-expanded", String(isOpen));
+      menuToggle.setAttribute("aria-label", isOpen ? "Close navigation menu" : "Open navigation menu");
+      $("menu-icon-open").classList.toggle("hidden", isOpen);
+      $("menu-icon-close").classList.toggle("hidden", !isOpen);
+    });
+
+    function renderCard(key, data) {
+      const section = document.querySelector(`[data-card="${key}"]`);
+      const emptyEl = section.querySelector("[data-empty]");
+      const bodyEl = section.querySelector("[data-body]");
+
+      if (!data || !data.count) {
+        // Show an inline "not enough data yet" state instead of hiding the whole
+        // card — keeps the grid intact and tells the person why it's empty.
+        emptyEl.classList.remove("hidden");
+        emptyEl.classList.add("flex");
+        bodyEl.classList.add("hidden");
+        $(`${key}-count`).textContent = "0";
+        return;
+      }
+
+      emptyEl.classList.add("hidden");
+      emptyEl.classList.remove("flex");
+      bodyEl.classList.remove("hidden");
+      bodyEl.classList.add("flex");
+
+      $(`${key}-count`).textContent = fmtCount(data.count);
+
+      const values = Array.isArray(data.values) ? data.values.map(Number) : [];
+
+      // "Typical miss" is a mean absolute error — always shown as a magnitude,
+      // never a possibly-negative number, which previously read oddly (e.g.
+      // "usually off by -0.42").
+      const mae = values.length
+        ? values.reduce((a, b) => a + Math.abs(b), 0) / values.length
+        : (data.mean != null ? Math.abs(Number(data.mean)) : null);
+      $(`${key}-mean`).textContent = mae != null ? `${fmtNum(mae)} ${UNIT}` : "—";
+
+      $(`${key}-max`).textContent = data.max != null ? `${fmtSigned(data.max)} ${UNIT}` : "—";
+      $(`${key}-min`).textContent = data.min != null ? `${fmtSigned(data.min)} ${UNIT}` : "—";
+    }
+
+    async function load() {
+      try {
+        const res = await fetch("/evals-data");
+        if (!res.ok) throw new Error("Request failed");
+        const data = await res.json();
+
+        const hasAny = data && (
+          (data.day && data.day.count) ||
+          (data.week && data.week.count) ||
+          (data.month && data.month.count)
+        );
+
+        $("loading-state").classList.add("hidden");
+
+        if (!hasAny) {
+          $("no-data-state").classList.remove("hidden");
+          $("no-data-state").classList.add("flex");
+          return;
+        }
+
+        $("cards-grid").classList.remove("hidden");
+        $("cards-grid").classList.add("grid");
+
+        renderCard("day", data.day);
+        renderCard("week", data.week);
+        renderCard("month", data.month);
+
+        $("updated-at").textContent = `Updated ${new Date().toLocaleString(undefined, { hour: "numeric", minute: "2-digit", day: "numeric", month: "short" })}`;
+      } catch (err) {
+        console.error("Failed to load eval data:", err);
+        $("loading-state").classList.add("hidden");
+        $("no-data-state").classList.remove("hidden");
+        $("no-data-state").classList.add("flex");
+        $("no-data-title").textContent = "Unable to load data";
+        $("no-data-desc").textContent =
+          "There was a problem getting the evaluation data. Please try again later.";
+      }
+    }
+
+    // ---- Currency Converter ----
+    const converterState = {
+      from: "usd",
+      to: "php",
+      currentRate: 0,
+    };
+
+    // The rate to treat as "current": the most recent entry on/before today.
+    // If every entry is in the future, fall back to the nearest upcoming entry.
+    function getCurrentEntry(rates, t) {
+      if (!rates.length) return null;
+      const past = rates.filter((r) => {
+        const d = new Date(r.date);
+        return !isNaN(d.getTime()) && d <= t;
+      });
+      if (past.length) {
+        return past.reduce((a, b) => (new Date(a.date) > new Date(b.date) ? a : b));
+      }
+      return rates.reduce((a, b) => (new Date(a.date) < new Date(b.date) ? a : b));
+    }
+
+    function getPreviousEntry(rates, entry) {
+      if (!entry) return null;
+      const d0 = new Date(entry.date);
+      const before = rates.filter((r) => {
+        const d = new Date(r.date);
+        return !isNaN(d.getTime()) && d < d0;
+      });
+      if (!before.length) return null;
+      return before.reduce((a, b) => (new Date(a.date) > new Date(b.date) ? a : b));
+    }
+
+    function updateConverter() {
+      const amount = parseFloat($("from-amount").value) || 0;
+      $("to-amount").value = (amount * converterState.currentRate).toFixed(2);
+    }
+
+    function updateChangeBadge(curEntry, prevEntry) {
+      const badge = $("rate-change-badge");
+      if (!curEntry || !prevEntry) {
+        badge.classList.add("hidden");
+        return;
+      }
+      const pct = ((curEntry.rate - prevEntry.rate) / prevEntry.rate) * 100;
+      const up = pct >= 0;
+      badge.classList.remove("hidden");
+      badge.className = "font-mono text-xs font-semibold " + (up ? "text-positive" : "text-destructive");
+      badge.textContent = `${up ? "▲" : "▼"} ${up ? "+" : ""}${pct.toFixed(2)}% vs prev. day`;
+    }
+
+    async function fetchInfo() {
+      const from = $("from-currency").value;
+      const to = $("to-currency").value;
+      converterState.from = from;
+      converterState.to = to;
+
+      let rates = [];
+      try {
+        const res = await fetch(`/get-info?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+        if (!res.ok) throw new Error("Request failed");
+        const data = await res.json();
+        rates = Array.isArray(data.rates) ? data.rates : [];
+      } catch (err) {
+        console.warn("Could not reach /get-info:", err);
+        rates = [];
+      }
+
+      const t = new Date();
+      t.setHours(0, 0, 0, 0);
+      const curEntry = getCurrentEntry(rates, t);
+      converterState.currentRate = curEntry ? curEntry.rate : 0;
+      $("current-rate").textContent = curEntry
+        ? `1 ${from.toUpperCase()} = ${fmtNum(converterState.currentRate)} ${to.toUpperCase()}`
+        : "Rate unavailable";
+      updateConverter();
+      updateChangeBadge(curEntry, getPreviousEntry(rates, curEntry));
+    }
+
+    $("from-currency").addEventListener("change", fetchInfo);
+    $("to-currency").addEventListener("change", fetchInfo);
+    $("from-amount").addEventListener("input", updateConverter);
+    $("swap-btn").addEventListener("click", () => {
+      const f = $("from-currency");
+      const t = $("to-currency");
+      [f.value, t.value] = [t.value, f.value];
+      fetchInfo();
+    });
+
+    load();
+    fetchInfo();
+  </script>
+</body>
+</html>

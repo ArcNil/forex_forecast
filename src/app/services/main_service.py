@@ -1,4 +1,5 @@
 from app.models.forex_pair_model import ForexPair, DailyRate
+from app.models.evals import Evals
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -68,3 +69,39 @@ def get_forex_info(from_currency: str, to_currency: str):
         return None
     except Exception as e:
         logging.error("Unable to get forex data: %s", e)
+
+
+def _stats(values):
+    """Return {mean, max, min, count} for a list of numeric values."""
+    if not values:
+        return {"mean": None, "max": None, "min": None, "count": 0}
+    return {
+        "mean": round(sum(values) / len(values), 4),
+        "max": round(max(values), 4),
+        "min": round(min(values), 4),
+        "count": len(values),
+    }
+
+
+def get_eval_stats():
+    """Compute mean/max/min of the eval diffs for each horizon.
+
+    Only records where the diff column is NOT NULL are considered.
+    Returns a dict keyed by horizon ("day", "week", "month") with the
+    stats plus the raw diff values (for the bell curve).
+    """
+    try:
+        records = Evals.query.all()
+
+        day_vals = [float(r.next_day_eval_diff) for r in records if r.next_day_eval_diff is not None]
+        week_vals = [float(r.next_week_eval_diff) for r in records if r.next_week_eval_diff is not None]
+        month_vals = [float(r.next_month_eval_diff) for r in records if r.next_month_eval_diff is not None]
+
+        return {
+            "day": {**_stats(day_vals), "values": day_vals},
+            "week": {**_stats(week_vals), "values": week_vals},
+            "month": {**_stats(month_vals), "values": month_vals},
+        }
+    except Exception as e:
+        logging.error("Unable to get eval stats: %s", e)
+        return None
