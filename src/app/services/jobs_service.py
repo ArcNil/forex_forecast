@@ -99,7 +99,7 @@ def add_update_forex_pair_record():
             month_start = df_prophet["ds"].max().normalize() - pd.offsets.MonthBegin(1)
             actual_records = df_prophet[df_prophet["ds"] >= month_start].copy()
 
-            VALIDATION_DAYS = 10
+            VALIDATION_DAYS = 1
 
             cutoff       = df_prophet["ds"].max() - pd.Timedelta(days=VALIDATION_DAYS)
             df_train     = df_prophet[df_prophet["ds"] <= cutoff].copy()
@@ -214,6 +214,7 @@ def add_update_forex_pair_record():
                     columns={"yhat": "rate"}
                 ).copy()
                 logging.info("Forecasting %d business days with Prophet (point forecast).", len(forecast_norm))
+                
             else:
                 # Holt-Winters path: forecast the same number of future business
                 # days as Prophet would have, and store the point forecast (hw_yhat).
@@ -254,14 +255,6 @@ def add_update_forex_pair_record():
                 calendar_forecast["rate"] = calendar_forecast["rate"].ffill()
 
             forecast_norm = calendar_forecast.copy()
-            forecasts_records = forecast_norm.copy()
-
-
-
-
-
-
-
 
 
             # Normalize actual records: keep only ds and the rate (rename y -> rate)

@@ -6,5 +6,5 @@ services:
     volumes:
       - ./src:/app
     environment:
-      - FLASK_ENV=development
+      - FLASK_ENV=production
       - SECRET_KEY=your-secret-key-here
