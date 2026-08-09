@@ -1,9 +1,7 @@
 from flask import Blueprint, render_template, request, jsonify
-from app.services.main_service import get_forex_info, get_eval_stats
+from app.services.main_service import get_forex_info
 
 bp = Blueprint("main", __name__)
-
-# from services.main_services import get_info
 
 @bp.route("/")
 def hello():
@@ -12,13 +10,6 @@ def hello():
 @bp.route("/evals")
 def evals():
     return render_template("evals.html")
-
-@bp.route("/evals-data")
-def evals_data():
-    result = get_eval_stats()
-    if result is None:
-        return jsonify({"error": "Unable to fetch eval stats"}), 500
-    return jsonify(result)
 
 @bp.route("/get-info")
 def get_info():
