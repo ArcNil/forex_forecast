@@ -266,13 +266,15 @@ def add_update_forex_pair_record():
             final_daily_rates = pd.concat([actual_norm, forecast_norm], ignore_index=True)
 
             # add forex pair
-            existing_pair = ForexPair.query.filter_by(
+            # Remove ALL existing pairs for this currency (not just the first),
+            # otherwise stale duplicate pairs accumulate and .first() queries
+            # keep returning the oldest one.
+            existing_pairs = ForexPair.query.filter_by(
                 from_currency=pair["from"], 
                 to_currency=pair["to"]
-            ).first()
+            ).all()
 
-            if existing_pair is not None:
-                # remove it first
+            for existing_pair in existing_pairs:
                 db.session.delete(existing_pair)
 
             # add

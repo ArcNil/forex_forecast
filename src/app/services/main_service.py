@@ -5,10 +5,15 @@ from datetime import datetime, timedelta, timezone
 
 def _get_pair_rates(from_currency: str, to_currency: str):
     """Return (ForexPair, [DailyRate]) for a direct USD→X pair, or None."""
-    pair = ForexPair.query.filter_by(
-        from_currency=from_currency.upper(),
-        to_currency=to_currency.upper(),
-    ).first()
+    pair = (
+        ForexPair.query
+        .filter_by(
+            from_currency=from_currency.upper(),
+            to_currency=to_currency.upper(),
+        )
+        .order_by(ForexPair.id.desc())
+        .first()
+    )
     if pair is None:
         return None, None
     rates = DailyRate.query.filter_by(forex_pair_id=pair.id).all()
